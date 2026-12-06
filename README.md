@@ -33,13 +33,15 @@ A Streamlit web app for PicoQuant FLIM data (PTU images and SymPhoTime result fi
 Python 3.10 以上が必要です。
 
 ```bash
-git clone <this repository>
-cd pq-flim-studio
+git clone https://github.com/mayu-tym/pq-FLIM-studio-1.0
+cd pq-FLIM-studio-1.0
 pip install -e .[app]
 streamlit run app/streamlit_app.py
 ```
 
-ブラウザで http://localhost:8501 を開き、サイドバーで次のどれかを選びます。
+ブラウザで http://localhost:8501 を開きます。サイドバー上部の「Language / 言語」で日本語と英語を切り替えられます（The UI is available in Japanese and English）。
+
+データはサイドバーで次のどれかを選びます。
 
 - **アップロード**: PTU と、同じ測定の `.pqres` / `.pck` / `.dat` をまとめてドロップ（上限 4 GB、`.streamlit/config.toml` で変更可）
 - **ローカルパス**: ファイルまたはフォルダのパス（大きな PTU はこちらが速い）

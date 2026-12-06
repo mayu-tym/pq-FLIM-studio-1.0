@@ -19,6 +19,9 @@ jobs:
           from streamlit.testing.v1 import AppTest
           at = AppTest.from_file('app/streamlit_app.py', default_timeout=300)
           at.run()
-          at.sidebar.radio[0].set_value(at.sidebar.radio[0].options[-1]).run()
+          at.sidebar.radio[1].set_value('デモ（合成データ）').run()
           assert not at.exception, at.exception
+          at.sidebar.radio(key='lang').set_value('English').run()
+          assert not at.exception, at.exception
+          assert any('Overview' in t.label for t in at.tabs)
           PY

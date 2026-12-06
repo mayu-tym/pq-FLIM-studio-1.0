@@ -21,6 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 import figures as F  # noqa: E402
+import i18n  # noqa: E402
+from i18n import _  # noqa: E402
 import pqflim as pq  # noqa: E402
 
 st.set_page_config(page_title='PQ FLIM Studio', page_icon='🔬', layout='wide')
@@ -28,19 +30,19 @@ UPLOAD_DIR = Path(tempfile.gettempdir()) / 'pqflim_uploads'
 
 
 # ============================================================== cached compute
-@st.cache_resource(show_spinner='PTU をデコード中…')
+@st.cache_resource(show_spinner='Decoding PTU… / PTU をデコード中…')
 def cached_ptu(path: str, channel: int, max_frames: int | None, mtime: float) -> pq.PtuData:
     if path == '__demo__':
         return pq.synthetic_ptu(ny=160, nx=160, frames=5, photons_per_px=180, seed=7)
     return pq.load_ptu(path, channel=channel, max_frames=max_frames)
 
 
-@st.cache_resource(show_spinner='SymPhoTime ファイルを読み込み中…')
+@st.cache_resource(show_spinner='Reading SymPhoTime file… / SymPhoTime ファイルを読み込み中…')
 def cached_side(path: str, kind: str, mtime: float):
     return {'pqres': pq.load_pqres, 'pck': pq.load_pck, 'dat': pq.load_dat}[kind](path)
 
 
-@st.cache_resource(show_spinner='IRF と全体減衰をフィット中…')
+@st.cache_resource(show_spinner='Fitting IRF and global decay… / IRF と全体減衰をフィット中…')
 def cached_global(key, irf_mode: str, irf_curve, irf_ncomp: int):
     d = cached_ptu(*key)
     t, y = d.t_ns, d.decay
@@ -53,7 +55,7 @@ def cached_global(key, irf_mode: str, irf_curve, irf_ncomp: int):
     return irf, fits
 
 
-@st.cache_resource(show_spinner='位相子を計算中…')
+@st.cache_resource(show_spinner='Computing phasors… / 位相子を計算中…')
 def cached_phasor(key, irf_key, b: int, best_n: int, min_ph: float, fsize: int, frep: int):
     d = cached_ptu(*key)
     irf, fits = cached_global(key, *irf_key)
@@ -100,18 +102,20 @@ def weighted_res(y, m):
 
 # ================================================================== sidebar
 st.sidebar.title('🔬 PQ FLIM Studio')
-st.sidebar.caption('PicoQuant PTU / SymPhoTime 解析 — ptufile + phasorpy')
-source = st.sidebar.radio('データ', ['アップロード', 'ローカルパス', 'デモ（合成データ）'], horizontal=False)
+lang = st.sidebar.radio('Language / 言語', ['日本語', 'English'], horizontal=True, key='lang')
+i18n.LANG = 'en' if lang == 'English' else 'ja'
+st.sidebar.caption(_('PicoQuant PTU / SymPhoTime 解析 — ptufile + phasorpy'))
+source = st.sidebar.radio(_('データ'), ['アップロード', 'ローカルパス', 'デモ（合成データ）'], format_func=_, key='src')
 
 files: list[tuple[str, Path]] = []
 if source == 'アップロード':
-    ups = st.sidebar.file_uploader('PTU / PQRES / PCK / DAT', accept_multiple_files=True,
+    ups = st.sidebar.file_uploader('PTU / PQRES / PCK / DAT', key='upl', accept_multiple_files=True,
                                    type=['ptu', 'pqres', 'pck', 'dat', 'txt'])
     for u in ups or []:
         p = save_upload(u)
         files.append((u.name, p))
 elif source == 'ローカルパス':
-    txt = st.sidebar.text_area('ファイルパス（1行に1つ、フォルダ可）', height=90)
+    txt = st.sidebar.text_area(_('ファイルパス（1行に1つ、フォルダ可）'), key='paths', height=90)
     for line in txt.splitlines():
         p = Path(line.strip().strip('"'))
         if p.is_dir():
@@ -132,11 +136,11 @@ if source == 'デモ（合成データ）':
     ptu_key = ('__demo__', 0, None, 0.0)
     ptu_label = 'synthetic demo'
 elif ptu_names:
-    ptu_label = st.sidebar.selectbox('解析する PTU', ptu_names)
+    ptu_label = st.sidebar.selectbox(_('解析する PTU'), ptu_names, key='ptu_sel')
     pth = kinds[ptu_label][1]
-    with st.sidebar.expander('読み込み設定'):
-        channel = st.number_input('検出チャネル (0 始まり)', 0, 63, 0)
-        lim = st.number_input('最大フレーム数 (0 = 全部)', 0, 10000, 0)
+    with st.sidebar.expander(_('読み込み設定')):
+        channel = st.number_input(_('検出チャネル (0 始まり)'), 0, 63, 0, key='chan')
+        lim = st.number_input(_('最大フレーム数 (0 = 全部)'), 0, 10000, 0, key='maxfr')
     ptu_key = (str(pth), int(channel), int(lim) or None, os.path.getmtime(pth))
 else:
     ptu_key = None
@@ -149,37 +153,38 @@ for n in side_names:
     try:
         side[n] = (k, cached_side(str(p), k, os.path.getmtime(p)))
     except Exception as e:  # noqa: BLE001
-        st.sidebar.warning(f'{n}: 読み込めません ({e})')
+        st.sidebar.warning(f"{n}: {_('読み込めません')} ({e})")
 
 st.sidebar.markdown('---')
-st.sidebar.subheader('解析設定')
+st.sidebar.subheader(_('解析設定'))
 irf_choices = {'フィット（ex-Gaussian, 推奨）': None}
 for n, (k, obj) in side.items():
     if k == 'pqres':
         for iname, curve in obj['irfs'].items():
             irf_choices[f'{n}: {iname}'] = curve
-irf_label = st.sidebar.selectbox('IRF', list(irf_choices), help='SymPhoTime の Calculated IRF は形が合わないことがあるため、'
-                                 'データから ex-Gaussian IRF をフィットするのが既定です。')
+irf_label = st.sidebar.selectbox('IRF', list(irf_choices), format_func=_,
+                                 help=_('SymPhoTime の Calculated IRF は形が合わないことがあるため、'
+                                        'データから ex-Gaussian IRF をフィットするのが既定です。'), key='irf_sel')
 irf_curve = irf_choices[irf_label]
-irf_ncomp = st.sidebar.select_slider('IRF フィット時の指数成分数', [1, 2, 3], value=3)
-best_n = st.sidebar.select_slider('位相子較正・背景に使うモデル', [1, 2, 3], value=3,
-                                  help='IRF シフトと背景をこのモデルのフィット値から取ります')
-b = st.sidebar.select_slider('空間ビニング', [1, 2, 3, 4, 6, 8], value=2)
-min_ph = st.sidebar.number_input('最小光子数（ビン後の画素）', 1, 100000, 60)
-fsize = st.sidebar.select_slider('メディアンフィルタ サイズ', [1, 3, 5, 7], value=3)
-frep = st.sidebar.number_input('メディアンフィルタ 回数 (0 = なし)', 0, 10, 1)
+irf_ncomp = st.sidebar.select_slider(_('IRF フィット時の指数成分数'), [1, 2, 3], value=3, key='irf_nc')
+best_n = st.sidebar.select_slider(_('位相子較正・背景に使うモデル'), [1, 2, 3], value=3,
+                                  help=_('IRF シフトと背景をこのモデルのフィット値から取ります'), key='best_n')
+b = st.sidebar.select_slider(_('空間ビニング'), [1, 2, 3, 4, 6, 8], value=2, key='binning')
+min_ph = st.sidebar.number_input(_('最小光子数（ビン後の画素）'), 1, 100000, 60, key='min_ph')
+fsize = st.sidebar.select_slider(_('メディアンフィルタ サイズ'), [1, 3, 5, 7], value=3, key='fsize')
+frep = st.sidebar.number_input(_('メディアンフィルタ 回数 (0 = なし)'), 0, 10, 1, key='frep')
 
 # ================================================================== main
 st.title('PQ FLIM Studio')
 if ptu_key is None:
-    st.info('左のサイドバーから PTU ファイル（必要なら SymPhoTime の .pqres / .pck / .dat も）を指定するか、'
-            '「デモ（合成データ）」を選んでください。')
+    st.info(_('左のサイドバーから PTU ファイル（必要なら SymPhoTime の .pqres / .pck / .dat も）を指定するか、'
+              '「デモ（合成データ）」を選んでください。'))
     if side:
-        st.subheader('SymPhoTime ファイルのみ')
+        st.subheader(_('SymPhoTime ファイルのみ'))
     else:
         st.stop()
 
-tabs = st.tabs(['📄 概要', '📉 減衰・IRF', '🔵 位相子・領域', '🗂 SymPhoTime', '💾 エクスポート'])
+tabs = st.tabs([_('📄 概要'), _('📉 減衰・IRF'), _('🔵 位相子・領域'), '🗂 SymPhoTime', _('💾 エクスポート')])
 summary: dict = {}
 
 if ptu_key is not None:
@@ -198,21 +203,21 @@ if ptu_key is not None:
     with tabs[0]:
         c1, c2 = st.columns([1, 1])
         with c1:
-            st.plotly_chart(F.image(d.intensity, f'強度 (photons/pixel) — {ptu_label}', pixel_um=pix,
+            st.plotly_chart(F.image(d.intensity, f"{_('強度 (photons/pixel)')} — {ptu_label}", pixel_um=pix,
                                     zmax=float(np.percentile(d.intensity, 99.7))), key='int')
         with c2:
             m = d.meta
             info = {
-                '装置': m.get('hardware'), 'ソフト': m.get('software'), 'レコード': m.get('record_type'),
-                'サイズ': m.get('sizes'), '繰り返し (MHz)': round(m.get('sync_rate_MHz', 0), 4),
-                'TCSPC 分解能 (ps)': round(m.get('tcspc_resolution_ps', 0), 2),
-                '1周期のビン数': f"{d.period_ns / d.dt_ns:.2f}（使用 {d.nbins}）",
-                '光子数': f"{m.get('photons', int(d.hist.sum())):,}",
-                '平均光子/画素': round(float(d.intensity.mean()), 1),
-                '画素サイズ (µm)': m.get('pixel_size_um'), 'フレーム': m.get('frames'),
+                _('装置'): m.get('hardware'), _('ソフト'): m.get('software'), _('レコード'): m.get('record_type'),
+                _('サイズ'): m.get('sizes'), _('繰り返し (MHz)'): round(m.get('sync_rate_MHz', 0), 4),
+                _('TCSPC 分解能 (ps)'): round(m.get('tcspc_resolution_ps', 0), 2),
+                _('1周期のビン数'): f"{d.period_ns / d.dt_ns:.2f} ({_('使用')} {d.nbins})",
+                _('光子数'): f"{m.get('photons', int(d.hist.sum())):,}",
+                _('平均光子/画素'): round(float(d.intensity.mean()), 1),
+                _('画素サイズ (µm)'): m.get('pixel_size_um'), _('フレーム'): m.get('frames'),
                 'GUID': m.get('guid'),
             }
-            st.dataframe(pd.DataFrame({'項目': list(info), '値': [str(v) for v in info.values()]}), hide_index=True)
+            st.dataframe(pd.DataFrame({_('項目'): list(info), _('値'): [str(v) for v in info.values()]}), hide_index=True)
             if d.frame_decays.shape[0] > 1:
                 fd = d.frame_decays
                 rel = d.frame_photons / d.frame_photons[0]
@@ -220,9 +225,9 @@ if ptu_key is not None:
                 mat = (sig @ d.t_ns) / sig.sum(1)
                 import plotly.graph_objects as go
                 fig = go.Figure()
-                fig.add_trace(go.Scatter(y=rel, mode='lines+markers', name='光子数 (相対)'))
-                fig.add_trace(go.Scatter(y=mat - mat[0], mode='lines+markers', name='平均到達時間の変化 (ns)', yaxis='y2'))
-                fig.update_layout(title='フレームごとの退色・寿命ドリフト', height=300, xaxis_title='frame',
+                fig.add_trace(go.Scatter(y=rel, mode='lines+markers', name=_('光子数 (相対)')))
+                fig.add_trace(go.Scatter(y=mat - mat[0], mode='lines+markers', name=_('平均到達時間の変化 (ns)'), yaxis='y2'))
+                fig.update_layout(title=_('フレームごとの退色・寿命ドリフト'), height=300, xaxis_title='frame',
                                   yaxis=dict(title='relative photons'),
                                   yaxis2=dict(title='Δ mean arrival (ns)', overlaying='y', side='right'),
                                   margin=dict(l=10, r=10, t=40, b=10), legend=dict(orientation='h', y=-0.3))
@@ -232,21 +237,21 @@ if ptu_key is not None:
     # ------------------------------------------------------------ decays
     with tabs[1]:
         t, y = d.t_ns, d.decay
-        curves = [dict(y=y, name='データ（全画素）', color='black')]
+        curves = [dict(y=y, name=_('データ（全画素）'), color='black')]
         cols = {1: '#1f77b4', 2: '#2ca02c', 3: '#d62728'}
         for n, f in fits.items():
             mdl = pq.reconv_model(f.params, t, irf.t_ns, irf.weights, d.period_ns, n)
             curves.append(dict(y=mdl, name=f'{n}-exp (χ²r={f.chi2r:.2f})', mode='lines', color=cols[n]))
         st.plotly_chart(F.decays(t, curves, irf=(irf.t_ns, irf.weights * y.max() / irf.weights.max()),
-                                 title=f'全体減衰と再畳み込みフィット — IRF: {irf.source}, FWHM≈{irf.fwhm_ps:.0f} ps'), key='dec')
+                                 title=f"{_('全体減衰と再畳み込みフィット')}" f' — IRF: {irf.source}, FWHM≈{irf.fwhm_ps:.0f} ps'), key='dec')
         st.plotly_chart(F.residuals(t[1:], [dict(y=weighted_res(y, pq.reconv_model(f.params, t, irf.t_ns, irf.weights,
                                                                                   d.period_ns, n))[1:],
                                                  name=f'{n}-exp', color=cols[n]) for n, f in fits.items() if n > 1]),
                         key='res')
         st.dataframe(fit_table(fits), hide_index=True)
         if irf.params:
-            st.caption('IRF パラメータ: ' + ', '.join(f'{k}={v:.3f}' for k, v in irf.params.items() if isinstance(v, float)))
-        st.caption('χ²r が 1 に近いほど良い。立ち上がり付近に系統的な残差がある場合は IRF の形が合っていません。')
+            st.caption(_('IRF パラメータ: ') + ', '.join(f'{k}={v:.3f}' for k, v in irf.params.items() if isinstance(v, float)))
+        st.caption(_('χ²r が 1 に近いほど良い。立ち上がり付近に系統的な残差がある場合は IRF の形が合っていません。'))
 
         # reference decays from side files (pck / pqres curves)
         refs = {}
@@ -258,24 +263,24 @@ if ptu_key is not None:
                     if yy.size >= d.nbins:
                         refs[f'{n}: {cname}'] = yy[: d.nbins]
         if refs:
-            st.subheader('参照減衰（SymPhoTime ファイル）を同じ IRF でフィット')
-            sel_refs = st.multiselect('参照', list(refs), default=list(refs)[:1])
-            nref = st.select_slider('参照のフィット成分数', [1, 2, 3], value=best_n, key='nref')
+            st.subheader(_('参照減衰（SymPhoTime ファイル）を同じ IRF でフィット'))
+            sel_refs = st.multiselect(_('参照'), list(refs), default=list(refs)[:1], key='refs_sel')
+            nref = st.select_slider(_('参照のフィット成分数'), [1, 2, 3], value=best_n, key='nref')
             rows, cv = [], [dict(y=y / y.max(), name=ptu_label, color='black')]
             for r in sel_refs:
                 yy = np.asarray(refs[r], float)
                 fr = pq.reconv_fit(t, yy, irf.t_ns, irf.weights, d.period_ns, nref)
-                rows.append({'参照': r, 'χ²r': round(fr.chi2r, 3), 'τ (ns)': ' / '.join(f'{x:.3f}' for x in fr.taus),
+                rows.append({_('参照'): r, 'χ²r': round(fr.chi2r, 3), 'τ (ns)': ' / '.join(f'{x:.3f}' for x in fr.taus),
                              'I_rel': ' / '.join(f'{x:.3f}' for x in fr.I_rel), 'τav,int (ns)': round(fr.tau_av_int, 3)})
                 cv.append(dict(y=yy / yy.max(), name=r))
                 summary.setdefault('reference_fits', {})[r] = fr.as_dict()
-            st.plotly_chart(F.decays(t, cv, title='正規化減衰の比較'), key='refs')
+            st.plotly_chart(F.decays(t, cv, title=_('正規化減衰の比較')), key='refs')
             st.dataframe(pd.DataFrame(rows), hide_index=True)
 
     # ------------------------------------------------------------ phasor & regions
     with tabs[2]:
         filt, calc = ph['filt'], ph['calc']
-        hsel = st.radio('高調波', ['1 (基本)', '2'], horizontal=True)
+        hsel = st.radio(_('高調波'), ['1 (基本)', '2'], horizontal=True, format_func=_, key='harm')
         hi = 0 if hsel.startswith('1') else 1
         g, s = filt.real[hi], filt.imag[hi]
         g1, s1 = filt.real[0], filt.imag[0]
@@ -286,17 +291,17 @@ if ptu_key is not None:
         gg, ss = calc.model_phasor(best.taus, best.amps)
         f2 = fits[2]
 
-        st.markdown('**領域の決め方**')
-        method = st.radio('方法', ['なし', '2成分ライン分割', 'k-means クラスタ', '円カーソル', '投げ縄・矩形（位相子上で描く）'],
-                          horizontal=True, label_visibility='collapsed')
+        st.markdown(_('**領域の決め方**'))
+        method = st.radio(_('方法'), ['なし', '2成分ライン分割', 'k-means クラスタ', '円カーソル', '投げ縄・矩形（位相子上で描く）'],
+                          format_func=_, horizontal=True, label_visibility='collapsed', key='method')
         labels = -np.ones(g1.shape, int)
         names: list[str] = []
         circles, lines = [], []
         if method == '2成分ライン分割':
             c1, c2, c3 = st.columns(3)
-            ta = c1.number_input('長い成分 τ (ns)', 0.01, 50.0, float(round(f2.taus[0], 3)))
-            tb = c2.number_input('短い成分 τ (ns)', 0.01, 50.0, float(round(f2.taus[1], 3)))
-            thr = c3.slider('長い成分の割合のしきい値', 0.0, 1.0, 0.5, 0.05)
+            ta = c1.number_input(_('長い成分 τ (ns)'), 0.01, 50.0, float(round(f2.taus[0], 3)), key='tau_long')
+            tb = c2.number_input(_('短い成分 τ (ns)'), 0.01, 50.0, float(round(f2.taus[1], 3)), key='tau_short')
+            thr = c3.slider(_('長い成分の割合のしきい値'), 0.0, 1.0, 0.5, 0.05, key='thr')
             lg0, ls0 = pq.phasor.phasor_from_lifetime(calc.frequency * calc.harmonics[hi], [ta, tb])
             frac = pq.fraction_on_line(g1, s1, *pq.phasor.phasor_from_lifetime(calc.frequency, [ta, tb]))
             labels[np.isfinite(frac) & (frac > thr)] = 1
@@ -305,25 +310,25 @@ if ptu_key is not None:
             lines = [dict(g=np.ravel(lg0), s=np.ravel(ls0), name=f'{ta:.2f} – {tb:.2f} ns')]
             summary['segmentation'] = dict(method='two-component line', taus=[ta, tb], threshold=thr)
         elif method == 'k-means クラスタ':
-            k = st.slider('クラスタ数', 2, 6, 2)
+            k = st.slider(_('クラスタ数'), 2, 6, 2, key='k')
             labels, centers = pq.kmeans_phasor(g1, s1, k=k)
             names = [f'cluster {i + 1}' for i in range(k)]
             summary['segmentation'] = dict(method='k-means', k=k, centers=centers.tolist())
         elif method == '円カーソル':
-            n_c = st.number_input('カーソル数', 1, 6, 2)
+            n_c = st.number_input(_('カーソル数'), 1, 6, 2, key='ncur')
             cols_ = st.columns(int(n_c))
             for i in range(int(n_c)):
                 with cols_[i]:
                     cg_ = st.number_input(f'#{i + 1} G', -0.1, 1.1, [0.53, 0.78, 0.65, 0.4, 0.9, 0.3][i], 0.01, key=f'cg{i}')
                     cs_ = st.number_input(f'#{i + 1} S', -0.1, 0.7, [0.43, 0.31, 0.38, 0.45, 0.2, 0.4][i], 0.01, key=f'cs{i}')
-                    cr_ = st.number_input(f'#{i + 1} 半径', 0.005, 0.5, 0.06, 0.005, key=f'cr{i}')
+                    cr_ = st.number_input(f"#{i + 1} {_('半径')}", 0.005, 0.5, 0.06, 0.005, key=f'cr{i}')
                 circles.append(dict(g=cg_, s=cs_, r=cr_, name=f'cursor {i + 1}'))
                 m = pq.mask_circle(g1, s1, (cg_, cs_), cr_) & (labels < 0)
                 labels[m] = i
             names = [c['name'] for c in circles]
             summary['segmentation'] = dict(method='circle cursors (harmonic 1)', cursors=circles)
         elif method.startswith('投げ縄'):
-            st.caption('位相子プロット上で投げ縄または矩形で囲み、「選択を領域に追加」を押します（調和 1 の座標で判定）。')
+            st.caption(_('位相子プロット上で投げ縄または矩形で囲み、「選択を領域に追加」を押します（調和 1 の座標で判定）。'))
             polys = st.session_state.setdefault('polys', [])
             for i, pg in enumerate(polys):
                 m = (pq.mask_polygon(g1, s1, pg['x'], pg['y']) if pg['type'] == 'lasso'
@@ -334,8 +339,8 @@ if ptu_key is not None:
 
         cpl, cimg = st.columns([1, 1])
         with cpl:
-            pts = [dict(g=float(ph['glob'].real[hi]), s=float(ph['glob'].imag[hi]), name='全光子', symbol='circle', color='black'),
-                   dict(g=float(gg[hi]), s=float(ss[hi]), name=f'{best_n}-exp フィット', symbol='cross', color='red')]
+            pts = [dict(g=float(ph['glob'].real[hi]), s=float(ph['glob'].imag[hi]), name=_('全光子'), symbol='circle', color='black'),
+                   dict(g=float(gg[hi]), s=float(ss[hi]), name=f"{best_n}-exp {_('フィット')}", symbol='cross', color='red')]
             fig = F.phasor(g, s, calc.frequency, harmonic=calc.harmonics[hi], extra_points=pts,
                            lines=lines if hi == 0 else [], circles=circles if hi == 0 else [],
                            labels=labels if names else None, label_names=names)
@@ -351,14 +356,14 @@ if ptu_key is not None:
                         bx = sel['box'][-1]
                         shape = dict(type='box', x=list(bx['x']), y=list(bx['y']))
                 cA, cB = st.columns(2)
-                if cA.button('選択を領域に追加', disabled=shape is None or hi != 0):
+                if cA.button(_('選択を領域に追加'), disabled=shape is None or hi != 0):
                     st.session_state['polys'].append(shape)
                     st.rerun()
-                if cB.button('領域をすべてクリア'):
+                if cB.button(_('領域をすべてクリア')):
                     st.session_state['polys'] = []
                     st.rerun()
         with cimg:
-            choice = st.selectbox('マップ', ['τφ 位相寿命', 'τm 変調寿命', 'τ normal', '領域', 'G', 'S', '強度（ビン後）'])
+            choice = st.selectbox(_('マップ'), ['τφ 位相寿命', 'τm 変調寿命', 'τ normal', '領域', 'G', 'S', '強度（ビン後）'], format_func=_, key='map_sel')
             lo_, hi_ = np.nanpercentile(tphi, 1) if np.isfinite(tphi).any() else 0, \
                 np.nanpercentile(tmod, 99) if np.isfinite(tmod).any() else 5
             if choice.startswith('τφ'):
@@ -368,7 +373,7 @@ if ptu_key is not None:
             elif choice.startswith('τ normal'):
                 fig = F.image(tnorm, 'normal lifetime (ns)', 'Turbo', lo_, hi_, pix_b, 'ns')
             elif choice == '領域':
-                fig = F.label_overlay(inten_b, labels, names, '領域（強度に重ね描き）', pix_b)
+                fig = F.label_overlay(inten_b, labels, names, _('領域（強度に重ね描き）'), pix_b)
             elif choice == 'G':
                 fig = F.image(g, f'G (harmonic {calc.harmonics[hi]})', 'Viridis', pixel_um=pix_b)
             elif choice == 'S':
@@ -384,12 +389,12 @@ if ptu_key is not None:
                                  tau_phase_median=float(np.nanmedian(tphi)) if np.isfinite(tphi).any() else None,
                                  tau_mod_median=float(np.nanmedian(tmod)) if np.isfinite(tmod).any() else None)
         st.plotly_chart(F.histogram([dict(values=tphi, name='τφ'), dict(values=tmod, name='τm'),
-                                     dict(values=tnorm, name='τ normal')], title='画素ごとの見かけの寿命'), key='hist')
+                                     dict(values=tnorm, name='τ normal')], title=_('画素ごとの見かけの寿命')), key='hist')
 
         # ---------------- region analysis
         if names and (labels >= 0).any():
-            st.subheader('領域ごとの解析')
-            nreg = st.select_slider('領域減衰のフィット成分数', [1, 2, 3], value=min(best_n, 3), key='nreg')
+            st.subheader(_('領域ごとの解析'))
+            nreg = st.select_slider(_('領域減衰のフィット成分数'), [1, 2, 3], value=min(best_n, 3), key='nreg')
             rows, cv = [], []
             region_out = {}
             for k_, name in enumerate(names):
@@ -400,7 +405,7 @@ if ptu_key is not None:
                 rres = calc.compute(yreg, bg_per_bin=ph['bg_px'] * m.sum())
                 tp_, tm_ = rres.apparent_lifetimes(0)
                 fr = pq.reconv_fit(d.t_ns, yreg, irf.t_ns, irf.weights, d.period_ns, nreg)
-                row = {'領域': name, '画素': int(m.sum()), '光子': int(yreg.sum()),
+                row = {_('領域'): name, _('画素'): int(m.sum()), _('光子'): int(yreg.sum()),
                        'G,S (H1)': f'{float(rres.real[0]):.4f}, {float(rres.imag[0]):.4f}',
                        'τφ (ns)': round(float(tp_), 3), 'τm (ns)': round(float(tm_), 3),
                        'fit τ (ns)': ' / '.join(f'{x:.3f}' for x in fr.taus),
@@ -408,12 +413,12 @@ if ptu_key is not None:
                        'τav,int (ns)': round(fr.tau_av_int, 3), 'χ²r': round(fr.chi2r, 2)}
                 rows.append(row)
                 cv.append(dict(y=yreg / yreg.max(), name=name, color=F.REGION_COLORS[k_ % len(F.REGION_COLORS)]))
-                region_out[name] = dict(pixels=row['画素'], photons=row['光子'],
+                region_out[name] = dict(pixels=int(m.sum()), photons=int(yreg.sum()),
                                         phasor_H1=[float(rres.real[0]), float(rres.imag[0])],
                                         phasor_H2=[float(rres.real[1]), float(rres.imag[1])],
                                         tau_phase=float(tp_), tau_mod=float(tm_), fit=fr.as_dict())
             st.dataframe(pd.DataFrame(rows), hide_index=True)
-            st.plotly_chart(F.decays(d.t_ns, cv, title='領域ごとの減衰（正規化）'), key='regdec')
+            st.plotly_chart(F.decays(d.t_ns, cv, title=_('領域ごとの減衰（正規化）')), key='regdec')
             summary['regions'] = region_out
             st.session_state['region_table'] = pd.DataFrame(rows)
         st.session_state['maps'] = dict(intensity=d.intensity, photons_binned=inten_b, G_H1=g1, S_H1=s1,
@@ -424,7 +429,7 @@ if ptu_key is not None:
 # ------------------------------------------------------------ SymPhoTime
 with tabs[3]:
     if not side:
-        st.info('SymPhoTime の .pqres / .pck / .dat を読み込むと、ここに表示されます。')
+        st.info(_('SymPhoTime の .pqres / .pck / .dat を読み込むと、ここに表示されます。'))
     for n, (k, obj) in side.items():
         with st.expander(f'{n}  ({k})', expanded=True):
             meta = obj['meta']
@@ -433,10 +438,10 @@ with tabs[3]:
                 rg = meta.get('raw_data_guid') or []
                 ok_ = any(str(x).strip('{}').lower() == str(d.meta.get('guid', '')).lower() for x in rg)
                 (st.success if ok_ else st.warning)(
-                    '解析中の PTU と同じ測定です（GUID 一致）' if ok_ else '解析中の PTU とは別の測定です（GUID 不一致）')
+                    _('解析中の PTU と同じ測定です（GUID 一致）') if ok_ else _('解析中の PTU とは別の測定です（GUID 不一致）'))
             if k == 'pqres':
                 if obj['maps']:
-                    mname = st.selectbox('マップ', list(obj['maps']), key=f'm_{n}')
+                    mname = st.selectbox(_('マップ'), list(obj['maps']), key=f'm_{n}')
                     img = obj['maps'][mname]
                     lim = (np.nanpercentile(img, 1), np.nanpercentile(img, 99)) if np.isfinite(img).any() else (None, None)
                     st.plotly_chart(F.image(img, mname, 'Turbo' if 'ns' in mname else 'Gray', *lim,
@@ -457,27 +462,27 @@ with tabs[3]:
                                 st.plotly_chart(F.histogram([dict(values=flt_b, name='SymPhoTime Fast Lifetime'),
                                                              dict(values=tp, name='τφ (this app)'),
                                                              dict(values=st.session_state['maps']['tau_mod'], name='τm (this app)')],
-                                                            title='SymPhoTime Fast Lifetime と位相子寿命の比較（同じ画素）'),
+                                                            title=_('SymPhoTime Fast Lifetime と位相子寿命の比較（同じ画素）')),
                                                 key=f'cmp_{n}')
                 if obj['rois']:
                     st.caption(f"ROI: {', '.join(f'ROI {i}: {int(m.sum())} px' for i, m in enumerate(obj['rois']))}")
                 if obj['curves'] or obj['irfs']:
                     cv = [dict(t=x, y=yy, name=cn, mode='lines') for cn, (x, yy) in {**obj['curves'], **obj['irfs']}.items()]
-                    st.plotly_chart(F.decays(None, cv, title='保存されている曲線'), key=f'c_{n}')
+                    st.plotly_chart(F.decays(None, cv, title=_('保存されている曲線')), key=f'c_{n}')
                 if obj['fits']:
-                    st.markdown('**SymPhoTime のフィット結果**')
+                    st.markdown(_('**SymPhoTime のフィット結果**'))
                     st.dataframe(pd.DataFrame(obj['fits']), hide_index=True)
             elif k == 'pck':
                 h = obj['histogram']
                 st.plotly_chart(F.decays(np.arange(h.size), [dict(y=h, name='checkpoint histogram', mode='lines')],
-                                         title='チェックポイントのヒストグラム（横軸 = ビン）'), key=f'p_{n}')
+                                         title=_('チェックポイントのヒストグラム（横軸 = ビン）')), key=f'p_{n}')
             elif k == 'dat':
                 import plotly.graph_objects as go
                 fig = go.Figure()
                 for sn, (x, yy) in obj['series'].items():
                     fig.add_trace(go.Scatter(x=x, y=yy, mode='lines', name=sn))
                 ax_ = obj['meta'].get('axes', [])
-                fig.update_layout(title='SymPhoTime エクスポート', height=350, xaxis_title=ax_[0] if ax_ else '',
+                fig.update_layout(title=_('SymPhoTime エクスポート'), height=350, xaxis_title=ax_[0] if ax_ else '',
                                   yaxis_title=ax_[1] if len(ax_) > 1 else '')
                 st.plotly_chart(fig, key=f'd_{n}')
                 rows = []
@@ -496,15 +501,15 @@ with tabs[3]:
 # ------------------------------------------------------------ export
 with tabs[4]:
     if ptu_key is None:
-        st.info('PTU を解析するとエクスポートできます。')
+        st.info(_('PTU を解析するとエクスポートできます。'))
     else:
         stem = Path(ptu_label).stem if ptu_label else 'pqflim'
         js = json.dumps(summary, indent=2, default=lambda o: o.tolist() if hasattr(o, 'tolist') else str(o))
-        st.download_button('📋 サマリー (JSON)', js, f'{stem}_summary.json', 'application/json')
+        st.download_button(_('📋 サマリー (JSON)'), js, f'{stem}_summary.json', 'application/json')
         if st.session_state.get('maps'):
             buf = io.BytesIO()
             np.savez_compressed(buf, **{k: np.asarray(v) for k, v in st.session_state['maps'].items()})
-            st.download_button('🗺 マップ一式 (NPZ)', buf.getvalue(), f'{stem}_maps.npz', 'application/octet-stream')
+            st.download_button(_('🗺 マップ一式 (NPZ)'), buf.getvalue(), f'{stem}_maps.npz', 'application/octet-stream')
             try:
                 import tifffile
 
@@ -513,10 +518,10 @@ with tabs[4]:
                 stack = np.stack([mp['tau_phase'], mp['tau_mod'], mp['G_H1'], mp['S_H1'], mp['photons_binned']]).astype(np.float32)
                 tifffile.imwrite(tb, stack, metadata={'axes': 'CYX', 'Labels': ['tau_phase', 'tau_mod', 'G', 'S', 'photons']},
                                  imagej=True)
-                st.download_button('🖼 寿命マップ (ImageJ TIFF)', tb.getvalue(), f'{stem}_maps.tif', 'image/tiff')
+                st.download_button(_('🖼 寿命マップ (ImageJ TIFF)'), tb.getvalue(), f'{stem}_maps.tif', 'image/tiff')
             except ImportError:
-                st.caption('tifffile をインストールすると TIFF でも保存できます。')
+                st.caption(_('tifffile をインストールすると TIFF でも保存できます。'))
         if isinstance(st.session_state.get('region_table'), pd.DataFrame):
-            st.download_button('📊 領域テーブル (CSV)', st.session_state['region_table'].to_csv(index=False).encode('utf-8-sig'),
+            st.download_button(_('📊 領域テーブル (CSV)'), st.session_state['region_table'].to_csv(index=False).encode('utf-8-sig'),
                                f'{stem}_regions.csv', 'text/csv')
         st.json(summary, expanded=False)
